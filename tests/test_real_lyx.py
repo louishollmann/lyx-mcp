@@ -1,4 +1,5 @@
 import asyncio
+import os
 import re
 import shutil
 import stat
@@ -198,7 +199,8 @@ def test_isolated_lyx_edit_compile_and_rollback(tmp_path: Path) -> None:
         finally:
             await service.close()
         assert not layout.root.exists()
-        assert not Path(f"/proc/{lyx_pid}").exists()
+        with pytest.raises(ProcessLookupError):
+            os.kill(lyx_pid, 0)
 
     asyncio.run(exercise())
 

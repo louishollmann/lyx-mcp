@@ -218,7 +218,7 @@ class Runtime:
             return
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
         deadline = time.monotonic() + 3
         while process.poll() is None and time.monotonic() < deadline:
@@ -240,7 +240,7 @@ class Runtime:
         if process is not None:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
             deadline = time.monotonic() + 3
             while self._group_exists(process.pid) and time.monotonic() < deadline:
@@ -249,7 +249,7 @@ class Runtime:
             if self._group_exists(process.pid):
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
                     pass
             if process.poll() is None:
                 process.wait()
@@ -270,4 +270,7 @@ class Runtime:
             os.killpg(pgid, 0)
         except ProcessLookupError:
             return False
+        except PermissionError:
+            # Darwin: only unreaped processes are left in the group.
+            return sys.platform != "darwin"
         return True

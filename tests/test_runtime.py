@@ -17,10 +17,13 @@ from lyx_mcp.config import Config
 from lyx_mcp.errors import LyXMCPError
 from lyx_mcp.runtime import Layout, Runtime
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux process supervision")
+pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="POSIX process supervision")
 
 
 def _live(pid: int) -> bool:
+    if sys.platform == "darwin":
+        result = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+        return result.stdout.strip()[:1] not in ("", "Z")
     status = Path(f"/proc/{pid}/stat")
     try:
         return status.read_text().split(") ", 1)[1][0] != "Z"
@@ -28,6 +31,7 @@ def _live(pid: int) -> bool:
         return False
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
 def test_liveness_check_accepts_process_disappearing(monkeypatch: pytest.MonkeyPatch) -> None:
     def read_stat(path: Path) -> str:
         raise ProcessLookupError
@@ -223,7 +227,8 @@ def test_real_lyx_restarts_reuse_slot_and_preserve_artifacts(tmp_path: Path) -> 
             for _ in range(2):
                 assert runtime.process is not None
                 pid = runtime.process.pid
-                assert Path(f"/proc/{pid}/fd/{lock_fd}").resolve() == layout.root.with_suffix(".lock")
+                if sys.platform == "linux":
+                    assert Path(f"/proc/{pid}/fd/{lock_fd}").resolve() == layout.root.with_suffix(".lock")
                 stale = [layout.userdir, layout.temp, layout.logs]
                 for name in ("cache", "config", "data"):
                     directory = layout.root / name
@@ -354,3 +359,16 @@ def test_real_lyx_exits_when_mcp_parent_is_killed(tmp_path: Path) -> None:
             parent.wait(timeout=5)
         if lyx_pid is not None and _live(lyx_pid):
             os.killpg(lyx_pid, signal.SIGKILL)
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="kqueue watchdog")
+def test_launcher_watchdog_leaves_with_the_launched_program() -> None:
+    process = subprocess.Popen(
+        [sys.executable, "-m", "lyx_mcp.launch", str(os.getpid()), sys.executable, "-c", "pass"],
+        start_new_session=True,
+    )
+    assert process.wait(timeout=5) == 0
+    deadline = time.monotonic() + 3
+    while Runtime._group_exists(process.pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not Runtime._group_exists(process.pid)
