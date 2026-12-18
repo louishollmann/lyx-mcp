@@ -146,6 +146,20 @@ class LyXService:
             raise LyXMCPError("SESSION_BROKEN", "LyX runtime has not started")
         return layout
 
+    async def _reload_buffer(self, path: Path) -> None:
+        """Load the current buffer's file from disk again, discarding the buffer."""
+        try:
+            await self.client.call("buffer-reload", "dump")
+        except LyXMCPError as exc:
+            if exc.code != "LYX_COMMAND_FAILED":
+                raise
+            # LyX disables reload for a clean buffer until it notices the file changed, which can lag
+            # behind the write (seen on macOS). A clean buffer closes without a prompt.
+            await self.client.call("buffer-close")
+            self._opened.discard(path)
+            await self.client.call("file-open", str(path))
+            self._opened.add(path)
+
     async def _ensure_buffer(self, path: Path) -> None:
         if self.runtime.client is None:
             stage("startup")
@@ -153,7 +167,7 @@ class LyXService:
         current = await self.client.call("server-get-filename")
         if current and Path(current).resolve() == path:
             if path in self._pending_reload:
-                await self.client.call("buffer-reload", "dump")
+                await self._reload_buffer(path)
                 self._pending_reload.discard(path)
             return
         if path in self._opened:
@@ -165,7 +179,7 @@ class LyXService:
         if not current or Path(current).resolve() != path:
             raise LyXMCPError("WRONG_BUFFER", f"LyX opened {current!r} instead of {path}")
         if path in self._pending_reload:
-            await self.client.call("buffer-reload", "dump")
+            await self._reload_buffer(path)
             self._pending_reload.discard(path)
 
     async def _refresh_if_changed(self, path: Path) -> None:
@@ -173,7 +187,7 @@ class LyXService:
         if known is None or fingerprint(path) == known:
             return
         await self._ensure_buffer(path)
-        await self.client.call("buffer-reload", "dump")
+        await self._reload_buffer(path)
         self._known[path] = fingerprint(path)
 
     async def _export(self, path: Path, format: ExportFormat) -> Path:
@@ -342,7 +356,7 @@ class LyXService:
             buffer_was_open = target in self._opened
             await self._ensure_buffer(target)
             if buffer_was_open:
-                await self.client.call("buffer-reload", "dump")
+                await self._reload_buffer(target)
             rollback_verified = rolled_back and fingerprint(target) == before
             if rolled_back:
                 self._known[target] = before

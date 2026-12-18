@@ -234,6 +234,13 @@ class Runtime:
                 await self.client.call("lyx-quit", timeout=3)
             except (LyXMCPError, OSError):
                 pass
+            else:
+                if sys.platform == "darwin":
+                    # LyX answers before it has exited. A SIGTERM that arrives during its exit handlers
+                    # makes its crash handler loop forever, so give it time to leave on its own.
+                    deadline = time.monotonic() + 3
+                    while process.poll() is None and time.monotonic() < deadline:
+                        await asyncio.sleep(0.02)
         if self.client is not None:
             self.client.close()
             self.client = None

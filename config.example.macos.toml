@@ -1,0 +1,9 @@
+[lyx]
+binary = "/Applications/LyX.app/Contents/MacOS/lyx"
+runtime_root = "/private/tmp"
+startup_timeout_sec = 45
+command_timeout_sec = 30
+export_timeout_sec = 180
+
+[security]
+allowed_roots = ["/Users/YOUR_NAME/Documents/papers"]

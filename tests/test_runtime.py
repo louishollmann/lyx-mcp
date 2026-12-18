@@ -286,6 +286,42 @@ def test_lyx_launcher_dies_when_mcp_parent_is_killed() -> None:
             os.killpg(child_pid, signal.SIGKILL)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="kqueue watchdog")
+def test_launcher_watchdog_survives_group_sigterm() -> None:
+    program = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(flush=True); time.sleep(60)"
+    parent_code = (
+        "import os, signal, subprocess, sys, time\n"
+        "child = subprocess.Popen([sys.executable, '-m', 'lyx_mcp.launch', str(os.getpid()), "
+        f"sys.executable, '-c', {program!r}], stdout=subprocess.PIPE, start_new_session=True)\n"
+        "child.stdout.readline()\n"
+        "os.killpg(child.pid, signal.SIGTERM)\n"
+        "print(child.pid, flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    parent = subprocess.Popen(
+        [sys.executable, "-c", parent_code],
+        stdout=subprocess.PIPE,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[1] / "src")},
+    )
+    assert parent.stdout is not None
+    child_pid = int(parent.stdout.readline())
+    try:
+        time.sleep(0.3)
+        assert _live(child_pid)
+        parent.kill()
+        parent.wait(timeout=5)
+        deadline = time.monotonic() + 3
+        while _live(child_pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not _live(child_pid)
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait(timeout=5)
+        if _live(child_pid):
+            os.killpg(child_pid, signal.SIGKILL)
+
+
 def test_runtime_close_kills_stubborn_process_group(tmp_path: Path) -> None:
     child_code = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
     leader_code = (

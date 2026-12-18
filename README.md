@@ -6,7 +6,7 @@ LyX MCP Server lets AI assistants edit LyX papers with tracked changes, includin
 
 ## Prerequisites
 
-- **Linux** with `/proc` and `prctl(PR_SET_PDEATHSIG)`. Process cleanup and the integration tests use Linux facilities. The installed LyX/Qt build must provide the offscreen platform plugin; this server currently supports only that backend.
+- **Linux** with `/proc` and `prctl(PR_SET_PDEATHSIG)`, or **macOS** (tested on Apple Silicon with LyX 2.5.2 and MacTeX 2026; see [macOS setup](#macos-setup)). The installed LyX/Qt build must provide the offscreen platform plugin; this server currently supports only that backend.
 - **LyX 2.4.x or 2.5.x** installed locally. Set `[lyx].binary` to the absolute executable path.
 - **Python 3.11 or newer**, `venv`, and `pip` to install the MCP server and dependencies.
 - **A working LaTeX toolchain** for `pdf2` export, including `pdflatex`, a bibliography tool such as `bibtex` for documents that use it, and the TeX packages required by the paper. Visible revisions require `xcolor.sty` and `ulem.sty`. Documents with SVG images may also need an SVG converter such as Inkscape.
@@ -55,6 +55,36 @@ LYX_MCP_CONFIG="$PWD/config.toml" .venv/bin/lyx-mcp
 ```
 
 The server writes only MCP protocol traffic to stdout. LyX stdout and stderr go to files in the isolated runtime directory.
+
+## macOS setup
+
+1. Install [LyX](https://www.lyx.org/Download) into `/Applications`, open it once so Gatekeeper can approve it, and install [MacTeX](https://www.tug.org/mactex/).
+2. Create the environment as above with Python 3.11 or newer (the system `/usr/bin/python3` is older), for example `uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e '.[dev,pdf]'`.
+3. Copy [config.example.macos.toml](config.example.macos.toml) to `config.toml` and set `allowed_roots`.
+4. MCP clients started from the Dock do not inherit your shell's `PATH`, so set it in the server's environment to make TeX available:
+
+```json
+{
+  "mcpServers": {
+    "lyx": {
+      "command": "/absolute/path/to/lyx-mcp/.venv/bin/lyx-mcp",
+      "env": {
+        "LYX_MCP_CONFIG": "/absolute/path/to/lyx-mcp/config.toml",
+        "PATH": "/Library/TeX/texbin:/usr/bin:/bin:/usr/sbin:/sbin"
+      }
+    }
+  }
+}
+```
+
+The server runs its own LyX with a temporary profile; it does not use your LyX settings. Save and close a document in your own LyX window before letting the server edit it.
+
+To run the tests, add LyX and TeX to `PATH` (the standalone PDF test also needs `pdftotext`, e.g. from `brew install poppler`):
+
+```bash
+export PATH="/Applications/LyX.app/Contents/MacOS:/Library/TeX/texbin:$PATH"
+LYX_MCP_RUN_STDIO_TEST=1 .venv/bin/python -m pytest -q
+```
 
 ## Agent interface
 

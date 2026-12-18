@@ -21,6 +21,8 @@ def _start_kqueue_watchdog(parent_pid: int) -> None:
     The watchdog is forked before exec, so this process's PID later belongs to LyX.
     It exits on its own when LyX exits first.
     """
+    if sys.platform != "darwin":  # also lets mypy skip the kqueue code on Linux
+        raise RuntimeError("kqueue is only available on macOS")
     lyx_pid = os.getpid()
     ready_read, ready_write = os.pipe()
     if os.fork() != 0:
@@ -32,6 +34,10 @@ def _start_kqueue_watchdog(parent_pid: int) -> None:
         return
     try:
         os.close(ready_read)
+        # Runtime.close() signals the whole group. Stay alive until LyX is gone, so that
+        # the group is still killed if the server dies while LyX is hung in shutdown.
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, signal.SIG_IGN)
         queue = select.kqueue()
         events = [
             select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)
